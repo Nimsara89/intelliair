@@ -1,98 +1,225 @@
-import { Image } from 'expo-image';
-import { Platform, StyleSheet } from 'react-native';
-
-import { HelloWave } from '@/components/hello-wave';
-import ParallaxScrollView from '@/components/parallax-scroll-view';
-import { ThemedText } from '@/components/themed-text';
+import React, { useState, useEffect } from 'react';
+import { StyleSheet, View, Text, Switch, TouchableOpacity } from 'react-native';
 import { ThemedView } from '@/components/themed-view';
-import { Link } from 'expo-router';
+import { ThemedText } from '@/components/themed-text';
+import { database } from '@/firebase/firebase';
+import { ref, onValue, set, query, orderByKey, limitToLast } from 'firebase/database';
+import { Image } from 'expo-image';
+import { MaterialCommunityIcons } from '@expo/vector-icons';
+import { router } from 'expo-router';
+import Slider from '@react-native-community/slider';
 
-export default function HomeScreen() {
+const InfoCard = ({ iconName, title, value, unit, warning }) => (
+  <View style={[styles.card, warning ? styles.cardWarning : {}]}>
+    <MaterialCommunityIcons name={iconName} size={40} color={warning ? '#121212' : '#FFFFFF'} />
+    <Text style={styles.cardTitle}>{title}</Text>
+    <Text style={styles.cardValue}>{value} {unit}</Text>
+  </View>
+);
+
+export default function DashboardScreen() {
+  const [timestamp, setTimestamp] = useState('');
+  const [lastUpdated, setLastUpdated] = useState('');
+  const [occupancy, setOccupancy] = useState(0);
+  const [aqi, setAqi] = useState(0);
+  const [eco2, setEco2] = useState(0);
+  const [tvoc, setTvoc] = useState(0);
+  const [fanSpeed, setFanSpeed] = useState(0);
+  const [manualFanControl, setManualFanControl] = useState(false);
+  const [temperature, setTemperature] = useState(0);
+  const [humidity, setHumidity] = useState(0);
+
+  useEffect(() => {
+    const sensorDataRef = ref(database, 'sensorData');
+    const lastRecordQuery = query(sensorDataRef, orderByKey(), limitToLast(1));
+    onValue(lastRecordQuery, (snapshot) => {
+      const data = snapshot.val();
+      if (data) {
+        const lastRecordKey = Object.keys(data)[0];
+        const lastRecord = data[lastRecordKey];
+        
+        const date = new Date(lastRecord.timestamp);
+        setTimestamp(lastRecord.timestamp);
+        setLastUpdated(date.toLocaleString());
+        setOccupancy(lastRecord.occupancy);
+        setAqi(lastRecord.aqi);
+        setEco2(lastRecord.eco2);
+        setTvoc(lastRecord.tvoc);
+        setTemperature(lastRecord.temperature);
+        setHumidity(lastRecord.humidity);
+        if (!manualFanControl) {
+          setFanSpeed(lastRecord.fanSpeed);
+        }
+      }
+    });
+  }, [manualFanControl]);
+
+  const handleFanSpeedChange = (value) => {
+    if (manualFanControl) {
+      setFanSpeed(value);
+      set(ref(database, 'sensor/fanSpeed'), value);
+    }
+  };
+
+  const navigateToLogs = () => {
+    router.push('/logs');
+  };
+
   return (
-    <ParallaxScrollView
-      headerBackgroundColor={{ light: '#A1CEDC', dark: '#1D3D47' }}
-      headerImage={
-        <Image
-          source={require('@/assets/images/partial-react-logo.png')}
-          style={styles.reactLogo}
-        />
-      }>
-      <ThemedView style={styles.titleContainer}>
-        <ThemedText type="title">Welcome!</ThemedText>
-        <HelloWave />
+    <View style={styles.container}>
+      <ThemedView style={styles.header}>
+        <Image source={require('@/assets/images/gemini.png')} style={styles.logo} />
+        <Text style={styles.title}>IntelliAir</Text>
+        <Text style={styles.subtitle}>Intelligent Air Quality Monitoring System</Text>
       </ThemedView>
-      <ThemedView style={styles.stepContainer}>
-        <ThemedText type="subtitle">Step 1: Try it</ThemedText>
-        <ThemedText>
-          Edit <ThemedText type="defaultSemiBold">app/(tabs)/index.tsx</ThemedText> to see changes.
-          Press{' '}
-          <ThemedText type="defaultSemiBold">
-            {Platform.select({
-              ios: 'cmd + d',
-              android: 'cmd + m',
-              web: 'F12',
-            })}
-          </ThemedText>{' '}
-          to open developer tools.
-        </ThemedText>
-      </ThemedView>
-      <ThemedView style={styles.stepContainer}>
-        <Link href="/modal">
-          <Link.Trigger>
-            <ThemedText type="subtitle">Step 2: Explore</ThemedText>
-          </Link.Trigger>
-          <Link.Preview />
-          <Link.Menu>
-            <Link.MenuAction title="Action" icon="cube" onPress={() => alert('Action pressed')} />
-            <Link.MenuAction
-              title="Share"
-              icon="square.and.arrow.up"
-              onPress={() => alert('Share pressed')}
-            />
-            <Link.Menu title="More" icon="ellipsis">
-              <Link.MenuAction
-                title="Delete"
-                icon="trash"
-                destructive
-                onPress={() => alert('Delete pressed')}
-              />
-            </Link.Menu>
-          </Link.Menu>
-        </Link>
 
-        <ThemedText>
-          {`Tap the Explore tab to learn more about what's included in this starter app.`}
-        </ThemedText>
+      <View style={styles.grid}>
+        <InfoCard iconName="clock-outline" title="Last Updated" value={lastUpdated} />
+        <InfoCard iconName="account-group" title="Occupancy" value={occupancy} />
+        <InfoCard iconName="air-filter" title="AQI" value={aqi} warning={aqi > 150} />
+        <InfoCard iconName="molecule-co2" title="eCO2" value={eco2} unit="ppm" />
+        <InfoCard iconName="chemical-weapon" title="TVOC" value={tvoc} unit="ppb" />
+        <InfoCard iconName="fan" title="Fan Speed" value={fanSpeed} unit="%" />
+        <InfoCard iconName="thermometer" title="Temperature" value={temperature} unit="°C" />
+        <InfoCard iconName="water-percent" title="Humidity" value={humidity} unit="%" />
+      </View>
+
+      <ThemedView style={styles.controlContainer}>
+        <ThemedText type="subtitle" style={{color: '#FFFFFF'}}>Manual Fan Control</ThemedText>
+        <Switch value={manualFanControl} onValueChange={setManualFanControl} />
+        {manualFanControl && (
+          <View style={styles.sliderContainer}>
+            <Slider
+              style={styles.slider}
+              minimumValue={0}
+              maximumValue={100}
+              step={25}
+              value={fanSpeed}
+              onValueChange={handleFanSpeedChange}
+              minimumTrackTintColor="#00A8FF"
+              maximumTrackTintColor="#333"
+              thumbTintColor="#00A8FF"
+            />
+            <View style={styles.tickContainer}>
+              <Text style={styles.tickLabel}>0%</Text>
+              <Text style={styles.tickLabel}>25%</Text>
+              <Text style={styles.tickLabel}>50%</Text>
+              <Text style={styles.tickLabel}>75%</Text>
+              <Text style={styles.tickLabel}>100%</Text>
+            </View>
+          </View>
+        )}
       </ThemedView>
-      <ThemedView style={styles.stepContainer}>
-        <ThemedText type="subtitle">Step 3: Get a fresh start</ThemedText>
-        <ThemedText>
-          {`When you're ready, run `}
-          <ThemedText type="defaultSemiBold">npm run reset-project</ThemedText> to get a fresh{' '}
-          <ThemedText type="defaultSemiBold">app</ThemedText> directory. This will move the current{' '}
-          <ThemedText type="defaultSemiBold">app</ThemedText> to{' '}
-          <ThemedText type="defaultSemiBold">app-example</ThemedText>.
-        </ThemedText>
-      </ThemedView>
-    </ParallaxScrollView>
+
+      <TouchableOpacity style={styles.logButton} onPress={navigateToLogs}>
+        <Text style={styles.logButtonText}>View Logs</Text>
+      </TouchableOpacity>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  titleContainer: {
-    flexDirection: 'row',
+  container: {
+    flex: 1,
+    backgroundColor: '#121212',
+  },
+  header: {
+    paddingTop: 50,
+    paddingBottom: 20,
     alignItems: 'center',
-    gap: 8,
+    backgroundColor: '#1E1E1E',
+    borderBottomWidth: 1,
+    borderBottomColor: '#333',
   },
-  stepContainer: {
-    gap: 8,
-    marginBottom: 8,
+  logo: {
+    width: 100,
+    height: 100,
+    marginBottom: 10,
   },
-  reactLogo: {
-    height: 178,
-    width: 290,
-    bottom: 0,
-    left: 0,
-    position: 'absolute',
+  title: {
+    fontSize: 48,
+    fontWeight: 'bold',
+    color: '#FFFFFF',
+    textShadowColor: 'rgba(0, 255, 255, 0.5)',
+    textShadowOffset: {width: -2, height: 2},
+    textShadowRadius: 10
+  },
+  subtitle: {
+    fontSize: 18,
+    color: '#B0B0B0',
+    marginTop: 5,
+  },
+  grid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'space-around',
+    padding: 10,
+  },
+  card: {
+    width: '23%',
+    padding: 15,
+    marginVertical: 10,
+    borderRadius: 15,
+    alignItems: 'center',
+    backgroundColor: '#1E1E1E',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.3,
+    shadowRadius: 10,
+    elevation: 5,
+  },
+  cardWarning: {
+    backgroundColor: '#FF6B6B',
+    borderColor: '#FF0000',
+    borderWidth: 1,
+  },
+  cardTitle: {
+    fontSize: 18,
+    fontWeight: 'bold',
+    marginTop: 10,
+    color: '#FFFFFF'
+  },
+  cardValue: {
+    fontSize: 28,
+    marginTop: 5,
+    color: '#FFFFFF'
+  },
+  controlContainer: {
+    padding: 20,
+    alignItems: 'center',
+    backgroundColor: '#1E1E1E',
+    marginTop: 10,
+    borderRadius: 15,
+    marginHorizontal: 10
+  },
+  sliderContainer: {
+    width: '90%',
+    marginTop: 20,
+  },
+  slider: {
+    width: '100%',
+    height: 40,
+  },
+  tickContainer: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    width: '100%',
+    paddingHorizontal: 10,
+  },
+  tickLabel: {
+    color: '#B0B0B0',
+    fontSize: 12,
+  },
+  logButton: {
+    backgroundColor: '#00A8FF',
+    padding: 15,
+    borderRadius: 10,
+    margin: 20,
+    alignItems: 'center',
+  },
+  logButtonText: {
+    color: '#FFFFFF',
+    fontSize: 18,
+    fontWeight: 'bold',
   },
 });
