@@ -1,65 +1,75 @@
 import React, { useState, useEffect } from 'react';
-import { StyleSheet, View, Text, Switch, TouchableOpacity } from 'react-native';
+import { StyleSheet, View, Text, TouchableOpacity } from 'react-native';
 import { ThemedView } from '@/components/themed-view';
 import { ThemedText } from '@/components/themed-text';
 import { database } from '@/firebase/firebase';
-import { ref, onValue, set, query, orderByKey, limitToLast } from 'firebase/database';
+import { ref, onValue } from 'firebase/database';
 import { Image } from 'expo-image';
-import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { router } from 'expo-router';
-import Slider from '@react-native-community/slider';
 
-const InfoCard = ({ iconName, title, value, unit, warning }) => (
+interface InfoCardProps {
+  title: string;
+  value: string | number;
+  unit?: string;
+  warning?: boolean;
+}
+
+const InfoCard: React.FC<InfoCardProps> = ({ title, value, unit, warning }) => (
   <View style={[styles.card, warning ? styles.cardWarning : {}]}>
-    <MaterialCommunityIcons name={iconName} size={40} color={warning ? '#121212' : '#FFFFFF'} />
     <Text style={styles.cardTitle}>{title}</Text>
     <Text style={styles.cardValue}>{value} {unit}</Text>
   </View>
 );
 
+interface FirebaseSensorData {
+  timestamp: string;
+  occupancy: number;
+  aqi: number;
+  eco2: number;
+  tvoc: number;
+  temperature: number;
+  humidity: number;
+}
+
+interface SensorData extends FirebaseSensorData {
+  id: string;
+}
+
 export default function DashboardScreen() {
-  const [timestamp, setTimestamp] = useState('');
   const [lastUpdated, setLastUpdated] = useState('');
   const [occupancy, setOccupancy] = useState(0);
   const [aqi, setAqi] = useState(0);
   const [eco2, setEco2] = useState(0);
   const [tvoc, setTvoc] = useState(0);
-  const [fanSpeed, setFanSpeed] = useState(0);
-  const [manualFanControl, setManualFanControl] = useState(false);
   const [temperature, setTemperature] = useState(0);
   const [humidity, setHumidity] = useState(0);
 
   useEffect(() => {
     const sensorDataRef = ref(database, 'sensorData');
-    const lastRecordQuery = query(sensorDataRef, orderByKey(), limitToLast(1));
-    onValue(lastRecordQuery, (snapshot) => {
-      const data = snapshot.val();
+    const unsubscribe = onValue(sensorDataRef, (snapshot) => {
+      const data: Record<string, FirebaseSensorData> = snapshot.val();
       if (data) {
-        const lastRecordKey = Object.keys(data)[0];
-        const lastRecord = data[lastRecordKey];
-        
-        const date = new Date(lastRecord.timestamp);
-        setTimestamp(lastRecord.timestamp);
-        setLastUpdated(date.toLocaleString());
-        setOccupancy(lastRecord.occupancy);
-        setAqi(lastRecord.aqi);
-        setEco2(lastRecord.eco2);
-        setTvoc(lastRecord.tvoc);
-        setTemperature(lastRecord.temperature);
-        setHumidity(lastRecord.humidity);
-        if (!manualFanControl) {
-          setFanSpeed(lastRecord.fanSpeed);
+        const formattedData: SensorData[] = Object.keys(data).map(key => ({
+          id: key,
+          ...data[key]
+        })).sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
+
+        if (formattedData.length > 0) {
+          const latestRecord = formattedData[0];
+          const date = new Date(latestRecord.timestamp);
+          setLastUpdated(date.toLocaleString());
+          setOccupancy(latestRecord.occupancy);
+          setAqi(latestRecord.aqi);
+          setEco2(latestRecord.eco2);
+          setTvoc(latestRecord.tvoc);
+          setTemperature(latestRecord.temperature);
+          setHumidity(latestRecord.humidity);
         }
       }
     });
-  }, [manualFanControl]);
 
-  const handleFanSpeedChange = (value) => {
-    if (manualFanControl) {
-      setFanSpeed(value);
-      set(ref(database, 'sensor/fanSpeed'), value);
-    }
-  };
+    return () => unsubscribe();
+  }, []);
 
   const navigateToLogs = () => {
     router.push('/logs');
@@ -74,42 +84,14 @@ export default function DashboardScreen() {
       </ThemedView>
 
       <View style={styles.grid}>
-        <InfoCard iconName="clock-outline" title="Last Updated" value={lastUpdated} />
-        <InfoCard iconName="account-group" title="Occupancy" value={occupancy} />
-        <InfoCard iconName="air-filter" title="AQI" value={aqi} warning={aqi > 150} />
-        <InfoCard iconName="molecule-co2" title="eCO2" value={eco2} unit="ppm" />
-        <InfoCard iconName="chemical-weapon" title="TVOC" value={tvoc} unit="ppb" />
-        <InfoCard iconName="fan" title="Fan Speed" value={fanSpeed} unit="%" />
-        <InfoCard iconName="thermometer" title="Temperature" value={temperature} unit="°C" />
-        <InfoCard iconName="water-percent" title="Humidity" value={humidity} unit="%" />
+        <InfoCard title="Last Updated" value={lastUpdated} />
+        <InfoCard title="Occupancy" value={occupancy} />
+        <InfoCard title="AQI" value={aqi} warning={aqi > 150} />
+        <InfoCard title="eCO2" value={eco2} unit="ppm" />
+        <InfoCard title="TVOC" value={tvoc} unit="ppb" />
+        <InfoCard title="Temperature" value={temperature} unit="°C" />
+        <InfoCard title="Humidity" value={humidity} unit="%" />
       </View>
-
-      <ThemedView style={styles.controlContainer}>
-        <ThemedText type="subtitle" style={{color: '#FFFFFF'}}>Manual Fan Control</ThemedText>
-        <Switch value={manualFanControl} onValueChange={setManualFanControl} />
-        {manualFanControl && (
-          <View style={styles.sliderContainer}>
-            <Slider
-              style={styles.slider}
-              minimumValue={0}
-              maximumValue={100}
-              step={25}
-              value={fanSpeed}
-              onValueChange={handleFanSpeedChange}
-              minimumTrackTintColor="#00A8FF"
-              maximumTrackTintColor="#333"
-              thumbTintColor="#00A8FF"
-            />
-            <View style={styles.tickContainer}>
-              <Text style={styles.tickLabel}>0%</Text>
-              <Text style={styles.tickLabel}>25%</Text>
-              <Text style={styles.tickLabel}>50%</Text>
-              <Text style={styles.tickLabel}>75%</Text>
-              <Text style={styles.tickLabel}>100%</Text>
-            </View>
-          </View>
-        )}
-      </ThemedView>
 
       <TouchableOpacity style={styles.logButton} onPress={navigateToLogs}>
         <Text style={styles.logButtonText}>View Logs</Text>
@@ -156,7 +138,7 @@ const styles = StyleSheet.create({
     padding: 10,
   },
   card: {
-    width: '23%',
+    width: '46%',
     padding: 15,
     marginVertical: 10,
     borderRadius: 15,
@@ -174,52 +156,33 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   cardTitle: {
-    fontSize: 18,
+    fontSize: 22,
     fontWeight: 'bold',
     marginTop: 10,
     color: '#FFFFFF'
   },
   cardValue: {
-    fontSize: 28,
+    fontSize: 32,
     marginTop: 5,
     color: '#FFFFFF'
   },
-  controlContainer: {
-    padding: 20,
-    alignItems: 'center',
-    backgroundColor: '#1E1E1E',
-    marginTop: 10,
-    borderRadius: 15,
-    marginHorizontal: 10
-  },
-  sliderContainer: {
-    width: '90%',
-    marginTop: 20,
-  },
-  slider: {
-    width: '100%',
-    height: 40,
-  },
-  tickContainer: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    width: '100%',
-    paddingHorizontal: 10,
-  },
-  tickLabel: {
-    color: '#B0B0B0',
-    fontSize: 12,
-  },
   logButton: {
+    position: 'absolute',
+    right: 20,
+    bottom: 30,
     backgroundColor: '#00A8FF',
-    padding: 15,
-    borderRadius: 10,
-    margin: 20,
-    alignItems: 'center',
+    paddingVertical: 12,
+    paddingHorizontal: 20,
+    borderRadius: 25,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.3,
+    shadowRadius: 3,
+    elevation: 5,
   },
   logButtonText: {
     color: '#FFFFFF',
-    fontSize: 18,
+    fontSize: 16,
     fontWeight: 'bold',
   },
 });
